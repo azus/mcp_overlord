@@ -10,6 +10,8 @@ description: >-
 
 Register a command server. Do not use an HTTP `url`. The process speaks MCP on stdin and stdout.
 
+The skill other agents install is [skills/mcp-overlord](../../../skills/mcp-overlord/SKILL.md). This file is the local one, including the repo build path.
+
 ## Launch
 
 Installed executable:

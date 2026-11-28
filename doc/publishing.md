@@ -2,9 +2,11 @@
 
 Text to paste when listing this repo. Commit and push `glama.json`, this file, and the README install section first, so the sites read the release link and the Glama maintainer file from `main`.
 
-The official MCP Registry and Smithery are omitted. The registry accepts an npm, PyPI, NuGet, Cargo, OCI, or `.mcpb` package. Smithery wants a public HTTP endpoint or a stdio server. MCP Overlord is a Windows desktop app that serves MCP over HTTP on loopback (`http://127.0.0.1:5000/mcp` by default). There is no `server.json`, no `.mcpb`, and no public URL.
+The official MCP Registry and Smithery are omitted. The registry accepts an npm, PyPI, NuGet, Cargo, OCI, or `.mcpb` package. This repo publishes a Windows MSI, not one of those packages. Smithery's stdio runner is a Linux sandbox, and this server is a Windows desktop app. There is no `server.json`, no `.mcpb`, and no public URL.
 
-Checked 18 Nov 2026: the repo has 0 GitHub stars, and the only release is [release_1](https://github.com/azus/mcp_overlord/releases/tag/release_1).
+The app serves MCP over HTTP on loopback (`http://127.0.0.1:5000/mcp` by default) and over stdio (`mcp_overlord.exe --stdio --config file.overlord`).
+
+Checked 28 Nov 2026: the current release is [release_3](https://github.com/azus/mcp_overlord/releases/tag/release_3) (1.0.2). Earlier tags are `release_1` and `release_2`.
 
 ## Shared text
 
@@ -16,9 +18,11 @@ Use these on every form. A site-specific section below only adds fields that dif
 
 **Repository:** https://github.com/azus/mcp_overlord
 
-**Release page:** https://github.com/azus/mcp_overlord/releases/tag/release_1
+**Release page:** https://github.com/azus/mcp_overlord/releases/tag/release_3
 
-**MSI:** https://github.com/azus/mcp_overlord/releases/download/release_1/mcp_overlord-1.0.0-win-x64.msi
+**MSI:** https://github.com/azus/mcp_overlord/releases/download/release_3/mcp_overlord-1.0.2-win-x64.msi
+
+**MSI SHA256:** https://github.com/azus/mcp_overlord/releases/download/release_3/mcp_overlord-1.0.2-win-x64.msi.sha256
 
 **Tags:** windows, automation, screenshot, mouse, keyboard, gaming, desktop
 
@@ -33,7 +37,7 @@ Windows desktop MCP server: screenshots plus mouse and keyboard input into confi
 ```text
 MCP Overlord is a Windows desktop app that hosts an MCP server. A client such as Cursor can see a window named in a config file, take a screenshot of it, and send mouse and keyboard input. The usual target is a game. The model decides what to do. This program carries it out, then reports what happened.
 
-It speaks MCP over HTTP on loopback, at http://127.0.0.1:5000/mcp with the default config. It is a desktop app with an installer, not a stdio package and not a public endpoint. Install the MSI, load a .overlord file, start the server from the window, and point the client at that URL.
+It speaks MCP over HTTP on loopback, at http://127.0.0.1:5000/mcp with the default config, and over stdio when a client launches it with --stdio and a .overlord file. It is a Windows desktop app with an MSI installer, not a public endpoint. Install the MSI, load a .overlord file, and either start the server from the window or register the stdio command.
 
 Tools: list_applications, get_application_description, launch_application, find_window, focus_window, take_screenshot, mouse_move, mouse_click, mouse_down, mouse_up, mouse_scroll, key_press, key_down, key_up, type_text, is_locked, and lock.
 
@@ -168,7 +172,7 @@ You own the repo, so the other path is the market CLI. It needs Node.js 22 or ne
   "identifier": "azus-mcp-overlord",
   "name": "MCP Overlord",
   "tags": ["windows", "automation", "screenshot", "mouse", "keyboard", "gaming", "desktop"],
-  "version": "1.0.0"
+  "version": "1.0.2"
 }
 ```
 
@@ -197,3 +201,35 @@ Two blocks, as of 18 Nov 2026:
 - When the form is open again, the manual submission asks for at least 100 GitHub stars or a registry entry. This repo has 0 stars. Expect a rejection until the star count is there. The text above is ready for that submission.
 
 Skip this form until both the pause is lifted and the repo has 100 stars.
+
+## 9. Agensi
+
+Agensi (https://www.agensi.io/sell) lists Agent Skills, not the MSI. The skill is [skills/mcp-overlord](../skills/mcp-overlord/SKILL.md). It tells an agent how to install the MSI from `release_3`, write a `.overlord` file, and register stdio in Cursor, Claude Code, VS Code / Copilot, or any client that accepts an `mcpServers` block.
+
+Zip the skill folder so `SKILL.md` is at the archive root, not inside an extra directory:
+
+```powershell
+$dest = "artifacts\agensi"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+Compress-Archive -Path "skills\mcp-overlord\*" -DestinationPath "$dest\mcp-overlord.zip" -Force
+```
+
+Open https://www.agensi.io/sell, upload `artifacts\agensi\mcp-overlord.zip`, and use the text below. Listing is free and non-exclusive. You set the price (one-time or monthly) and keep 70% after the platform fee. Review is an automated scan plus an AI check, usually 24 to 48 hours. Connect a payout method before a paid listing can go live.
+
+**Listing name:** MCP Overlord
+
+**Short description:**
+
+```text
+See a Windows window and click or type in it. Installs the MCP Overlord desktop app, writes its config, and connects your agent.
+```
+
+**Long description:**
+
+```text
+MCP Overlord lets an agent see a Windows application or game and send mouse and keyboard input to that window. The agent decides what to do. The app carries it out.
+
+The skill installs the official MSI from GitHub (SHA256 checked), writes a .overlord file for the window you name, and registers a local stdio MCP server. It works with Cursor, Claude Code, VS Code with Copilot, and other clients that launch a local MCP command.
+
+Windows 10 or 11, 64-bit. The app is per-user and does not need an administrator account for a normal install.
+```
