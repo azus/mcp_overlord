@@ -42,7 +42,7 @@ This project was vibe coded. Most of the implementation came from prompting an A
 
 ## Install
 
-The MSI for 64-bit Windows 10 or 11 is [mcp_overlord-1.0.0-win-x64.msi](https://github.com/azus/mcp_overlord/releases/download/release_1/mcp_overlord-1.0.0-win-x64.msi), attached to the [release_1](https://github.com/azus/mcp_overlord/releases/tag/release_1) release.
+The MSI for 64-bit Windows 10 or 11 is [mcp_overlord-1.0.2-win-x64.msi](https://github.com/azus/mcp_overlord/releases/download/release_3/mcp_overlord-1.0.2-win-x64.msi), attached to the [release_3](https://github.com/azus/mcp_overlord/releases/tag/release_3) release. Its SHA256 is [mcp_overlord-1.0.2-win-x64.msi.sha256](https://github.com/azus/mcp_overlord/releases/download/release_3/mcp_overlord-1.0.2-win-x64.msi.sha256).
 
 The package carries the runtime, so the machine does not need the .NET SDK. The installer adds a Start menu shortcut named MCP Overlord and registers the `.overlord` extension.
 
