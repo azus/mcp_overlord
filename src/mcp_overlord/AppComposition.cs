@@ -27,6 +27,7 @@ namespace mcp_overlord
             ScreenshotScaleStore scales,
             ServerStateMachine state,
             IServerHost host,
+            StdioMcpHost stdioHost,
             MainViewModel viewModel,
             UiSettingsStore settingsStore,
             WpfUserInteraction? interaction)
@@ -42,6 +43,7 @@ namespace mcp_overlord
             Scales = scales;
             State = state;
             Host = host;
+            StdioHost = stdioHost;
             ViewModel = viewModel;
             SettingsStore = settingsStore;
             Interaction = interaction;
@@ -79,6 +81,9 @@ namespace mcp_overlord
 
         /// <summary>MCP listener.</summary>
         public IServerHost Host { get; }
+
+        /// <summary>MCP session on standard input and output. It is not started until <c>--stdio</c>.</summary>
+        public StdioMcpHost StdioHost { get; }
 
         /// <summary>Main window state.</summary>
         public MainViewModel ViewModel { get; }
@@ -160,6 +165,7 @@ namespace mcp_overlord
                 workstationLock);
             var state = new ServerStateMachine();
             var host = new McpHost(store, locator, launcher, captureService, scales, input, workstationLock, log, stats, inFlight);
+            var stdioHost = new StdioMcpHost(store, locator, launcher, captureService, scales, input, workstationLock, log, stats);
             var session = new ConfigEditorSession(loader, store, () => state.State == ServerRunState.Running);
             var elevation = new ElevationService(integrityApi);
             var viewModel = new MainViewModel(
@@ -176,7 +182,7 @@ namespace mcp_overlord
                 session,
                 elevation,
                 recentFiles: recentFiles);
-            return new AppComposition(loader, store, log, stats, inFlight, locator, launcher, input, scales, state, host, viewModel, new UiSettingsStore(), wpfInteraction);
+            return new AppComposition(loader, store, log, stats, inFlight, locator, launcher, input, scales, state, host, stdioHost, viewModel, new UiSettingsStore(), wpfInteraction);
         }
     }
 }

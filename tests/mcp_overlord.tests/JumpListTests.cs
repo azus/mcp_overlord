@@ -100,4 +100,41 @@ namespace mcp_overlord.tests
             Assert.Equal(new[] { fullPath, fullPath }, recent.Paths);
         }
     }
+
+    public class InstallationInfoTests
+    {
+        private const string UserCode = "{AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}";
+        private const string MachineCode = "{BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB}";
+
+        [Fact]
+        public void PrefersTheRegistrationWhoseFolderIsTheExecutableDirectory()
+        {
+            const string userFolder = @"C:\Users\me\AppData\Local\Apps\MCP Overlord";
+            const string machineFolder = @"C:\Program Files\MCP Overlord";
+
+            string? fromUser = InstallationInfo.SelectProductCode(
+                userFolder + @"\",
+                new InstallRegistration(UserCode.ToLowerInvariant(), userFolder),
+                new InstallRegistration(MachineCode, machineFolder));
+            string? fromMachine = InstallationInfo.SelectProductCode(
+                machineFolder,
+                new InstallRegistration(UserCode, userFolder),
+                new InstallRegistration(MachineCode, machineFolder + @"\"));
+
+            Assert.Equal(UserCode, fromUser);
+            Assert.Equal(MachineCode, fromMachine);
+        }
+
+        [Fact]
+        public void FallsBackToTheUserCodeThenTheMachineCode()
+        {
+            var user = new InstallRegistration(UserCode, @"C:\Users\me\AppData\Local\Apps\MCP Overlord");
+            var machine = new InstallRegistration(MachineCode, null);
+            var blank = new InstallRegistration(null, null);
+
+            Assert.Equal(UserCode, InstallationInfo.SelectProductCode(@"C:\build\mcp_overlord", user, machine));
+            Assert.Equal(MachineCode, InstallationInfo.SelectProductCode(@"C:\build\mcp_overlord", blank, machine));
+            Assert.Null(InstallationInfo.SelectProductCode(@"C:\build\mcp_overlord", blank, new InstallRegistration("not-a-code", null)));
+        }
+    }
 }

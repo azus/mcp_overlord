@@ -158,6 +158,12 @@ namespace mcp_overlord.UI.Placement
             }
 
             _hasPendingRestore = false;
+            if (_window.WindowState == WindowState.Minimized)
+            {
+                // The normal rectangle is already stored. Moving the iconic window would show it.
+                return;
+            }
+
             if (_pendingBounds is PixelRect bounds && bounds.HasArea && _window.WindowState != WindowState.Maximized)
             {
                 StartEnforcing(bounds);

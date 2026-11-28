@@ -321,8 +321,68 @@ namespace mcp_overlord.tests
             Assert.Equal("Unknown argument '--nope'.", unknown.Error);
             Assert.Contains("--config", CommandLineParser.UsageText);
             Assert.Contains("file.overlord", CommandLineParser.UsageText);
+            Assert.Contains(CommandLineParser.StdioArgument, CommandLineParser.UsageText);
             Assert.Contains(CommandLineParser.ElevateArgument, CommandLineParser.UsageText);
             Assert.Contains(CommandLineParser.RegisterShellArgument, CommandLineParser.UsageText);
+        }
+
+        [Fact]
+        public void ParsesStdioWithConfigOrAPositionalPath()
+        {
+            CommandLineParseResult config = CommandLineParser.Parse(
+                new[] { "--stdio", "--config", "a.overlord" },
+                @"C:\work");
+            CommandLineParseResult positional = CommandLineParser.Parse(
+                new[] { "game.overlord", "--stdio" },
+                @"C:\work");
+
+            Assert.True(config.Stdio);
+            Assert.Null(config.Error);
+            Assert.False(config.Elevate);
+            Assert.False(config.RegisterShell);
+            Assert.Equal(Path.GetFullPath(Path.Combine(@"C:\work", "a.overlord")), config.ConfigPath);
+            Assert.True(positional.Stdio);
+            Assert.Null(positional.Error);
+            Assert.Equal(Path.GetFullPath(Path.Combine(@"C:\work", "game.overlord")), positional.ConfigPath);
+        }
+
+        [Fact]
+        public void StdioRequiresAConfigurationFileAndRejectsElevateAndRegisterShell()
+        {
+            CommandLineParseResult alone = CommandLineParser.Parse(new[] { "--stdio" }, @"C:\work");
+            CommandLineParseResult elevate = CommandLineParser.Parse(
+                new[] { "--stdio", "--config", "a.overlord", "--elevate" },
+                @"C:\work");
+            CommandLineParseResult register = CommandLineParser.Parse(
+                new[] { "--register-shell", "--stdio", "a.overlord" },
+                @"C:\work");
+            CommandLineParseResult both = CommandLineParser.Parse(
+                new[] { "--stdio", "--elevate", "--register-shell", "a.overlord" },
+                @"C:\work");
+            CommandLineParseResult unknown = CommandLineParser.Parse(
+                new[] { "--stdio", "--nope" },
+                @"C:\work");
+
+            Assert.True(alone.Stdio);
+            Assert.Equal(CommandLineParser.StdioRequiresConfigurationMessage, alone.Error);
+            Assert.Null(alone.ConfigPath);
+            Assert.False(alone.Elevate);
+            Assert.False(alone.RegisterShell);
+
+            Assert.True(elevate.Stdio);
+            Assert.Equal(CommandLineParser.StdioWithElevateMessage, elevate.Error);
+            Assert.Null(elevate.ConfigPath);
+            Assert.False(elevate.Elevate);
+
+            Assert.True(register.Stdio);
+            Assert.Equal(CommandLineParser.StdioWithRegisterShellMessage, register.Error);
+            Assert.Null(register.ConfigPath);
+            Assert.False(register.RegisterShell);
+            Assert.Equal(CommandLineParser.StdioWithElevateMessage, both.Error);
+            Assert.True(both.Stdio);
+
+            Assert.False(unknown.Stdio);
+            Assert.Equal("Unknown argument '--nope'.", unknown.Error);
         }
 
         [Fact]

@@ -271,6 +271,45 @@ namespace mcp_overlord.tests
         }
 
         [Fact]
+        public async Task StdioSessionLeavesTheHttpHostStoppedAndDisablesStart()
+        {
+            var world = new FakeWorld();
+            AppComposition composition = world.Build();
+            var host = new FakeServerHost();
+            var session = new ConfigEditorSession(
+                composition.Loader,
+                composition.Store,
+                () => composition.State.State == ServerRunState.Running);
+            var viewModel = new MainViewModel(
+                composition.Store,
+                composition.State,
+                host,
+                composition.Input,
+                composition.Locator,
+                composition.Log,
+                composition.Stats,
+                world.Interaction,
+                world.Clipboard,
+                new InlineUiInvoker(),
+                session);
+            ConfigLoadResult local = composition.Loader.LoadJson(
+                "{\"schemaVersion\":1,\"server\":{\"enableHttps\":true,\"httpPort\":5000},\"applications\":[{\"name\":\"Game\",\"executable\":\"C:\\\\game.exe\",\"windowTitle\":\"Lobby\"}]}",
+                "config.json");
+
+            Assert.True(viewModel.ApplyLoad(local, false));
+            viewModel.BeginStdioSession();
+
+            Assert.Equal(ServerRunState.Running, composition.State.State);
+            Assert.False(viewModel.CanToggleServer());
+            Assert.Equal(MainViewModel.StdioEndpointName, Assert.Single(viewModel.Endpoints).Url);
+            Assert.Contains(composition.Log.Snapshot(), entry => entry.Message == MainViewModel.StdioSessionLogMessage);
+            await viewModel.StartAsync();
+            await viewModel.ToggleServerAsync();
+            Assert.False(host.IsRunning);
+            Assert.False(host.Started.Task.IsCompleted);
+        }
+
+        [Fact]
         public void RefreshApplicationsReturnsWhileEnumerationIsBlockedAndSkipsAnother()
         {
             var world = new FakeWorld();

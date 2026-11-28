@@ -1,24 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
-  <!-- UpgradeCode must never change: MajorUpgrade relies on it to replace older versions. -->
+  <!-- UpgradeCode must never change: the Upgrade table relies on it to find older installs. -->
   <Package Name="MCP Overlord"
            Manufacturer="game_automation_in_csharp"
            Version="$(var.ProductVersion)"
            UpgradeCode="EA1684D4-1935-4FF8-8193-BB8098476FA6"
-           Scope="perMachine"
+           Scope="perUser"
            Compressed="yes">
 
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <!-- Every related version, including the same version and a newer one, is removed before files are copied. -->
+    <Upgrade Id="EA1684D4-1935-4FF8-8193-BB8098476FA6">
+      <UpgradeVersion Property="WIX_UPGRADE_DETECTED"
+                      Minimum="0.0.0"
+                      IncludeMinimum="yes"
+                      MigrateFeatures="yes"
+                      IgnoreRemoveFailure="yes" />
+    </Upgrade>
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="AppIcon.exe" SourceFile="$(var.AppIconPath)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.exe" />
 
-    <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="MCP Overlord" />
+    <!-- Passed on the elevated relaunch. Secure so an elevated process does not drop it. -->
+    <Property Id="ELEVATED_RELAUNCH" Secure="yes" />
+
+    <Property Id="USER_PRODUCTCODE">
+      <RegistrySearch Id="UserProductCodeSearch"
+                      Root="HKCU"
+                      Key="SOFTWARE\MCP Overlord"
+                      Name="ProductCode"
+                      Type="raw"
+                      Bitness="always64" />
+    </Property>
+    <Property Id="MACHINE_PRODUCTCODE">
+      <RegistrySearch Id="MachineProductCodeSearch"
+                      Root="HKLM"
+                      Key="SOFTWARE\MCP Overlord"
+                      Name="ProductCode"
+                      Type="raw"
+                      Bitness="always64" />
+    </Property>
+    <!-- Read on uninstall, after the directory properties are gone, so the profile tree can be deleted. -->
+    <Property Id="PERUSERINSTALLFOLDER">
+      <RegistrySearch Id="PerUserInstallFolderSearch"
+                      Root="HKCU"
+                      Key="SOFTWARE\MCP Overlord"
+                      Name="InstallFolder"
+                      Type="raw"
+                      Bitness="always64" />
+    </Property>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalAppsFolder" Name="Apps">
+        <Directory Id="INSTALLFOLDER" Name="MCP Overlord" />
+      </Directory>
     </StandardDirectory>
+
+    <!-- CostFinalize keeps a directory property that is already set, including a path chosen on the directory page. -->
+    <SetProperty Id="INSTALLFOLDER"
+                 Action="SetDefaultInstallFolder"
+                 Value="[LocalAppDataFolder]Apps\MCP Overlord"
+                 Before="CostFinalize"
+                 Sequence="both"
+                 Condition="NOT INSTALLFOLDER" />
 
     <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
       <Component Id="MainExecutableComponent">
@@ -31,9 +78,9 @@
             <Verb Id="open" Command="Open" Argument="--config &quot;%1&quot;" TargetFile="MainExecutable" />
           </Extension>
         </ProgId>
-        <!-- Recent .overlord files join this shortcut's jump list only when the ProgId carries the same id. -->
-        <RegistryValue Root="HKLM"
-                       Key="SOFTWARE\Classes\MCPOverlord.Configuration"
+        <!-- HKCR follows the install scope, so a per-user install writes this under HKCU\Software\Classes. -->
+        <RegistryValue Root="HKCR"
+                       Key="MCPOverlord.Configuration"
                        Name="AppUserModelID"
                        Type="string"
                        Value="game_automation_in_csharp.MCPOverlord" />
@@ -57,15 +104,17 @@
                        Type="integer"
                        Value="1"
                        KeyPath="yes" />
-      </Component>
-
-      <Component Id="ProductCodeRegistry" Guid="6F2C8E14-9A57-4D3B-8C61-0E5B7A4D2F90" Bitness="always64">
-        <RegistryValue Root="HKLM"
+        <RegistryValue Root="HKCU"
                        Key="SOFTWARE\MCP Overlord"
                        Name="ProductCode"
                        Type="string"
-                       Value="[ProductCode]"
-                       KeyPath="yes" />
+                       Value="[ProductCode]" />
+        <RegistryValue Root="HKCU"
+                       Key="SOFTWARE\MCP Overlord"
+                       Name="InstallFolder"
+                       Type="string"
+                       Value="[INSTALLFOLDER]" />
+        <util:RemoveFolderEx Id="RemovePerUserInstallFolder" Property="PERUSERINSTALLFOLDER" On="uninstall" />
       </Component>
 
       <Files Include="$(var.AppPublishDir)**">
@@ -86,14 +135,82 @@
                   Return="ignore"
                   Impersonate="yes" />
 
+    <!-- The parent installer must exit before msiexec starts, or Windows reports another install in progress. -->
+    <CustomAction Id="RelaunchElevated"
+                  Directory="SystemFolder"
+                  ExeCommand="cmd.exe /c start &quot;&quot; /min &quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -WindowStyle Hidden -Command &quot;Start-Sleep -Seconds 2; $p=Join-Path $env:TEMP 'mcp-overlord-remove-machine.ps1'; $b='$(var.RemoveScriptBase64)'; $bytes = [\[]Convert]::FromBase64String($b); [\[]IO.File]::WriteAllBytes($p, $bytes); Start-Process -FilePath powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',$p,'-Code','[MACHINE_PRODUCTCODE]','-Msi','[OriginalDatabase]'&quot;"
+                  Execute="immediate"
+                  Return="asyncNoWait"
+                  Impersonate="yes" />
+
+    <!-- Registry ProductCode can name a product that is already gone while other per-machine installs remain. -->
+    <CustomAction Id="DetectInstalledProducts" Script="jscript" ScriptSourceFile="$(var.DetectScriptPath)" Execute="immediate" Return="ignore" />
+
+    <!-- A per-user search does not see a per-machine product, so the registry codes are added for removal. -->
+    <SetProperty Id="WIX_UPGRADE_DETECTED"
+                 Action="SetUpgradeFromBoth"
+                 Value="[MACHINE_PRODUCTCODE];[USER_PRODUCTCODE]"
+                 Before="RemoveExistingProducts"
+                 Sequence="execute"
+                 Condition="NOT Installed AND MACHINE_PRODUCTCODE AND USER_PRODUCTCODE AND MACHINE_PRODUCTCODE &lt;&gt; USER_PRODUCTCODE" />
+    <SetProperty Id="WIX_UPGRADE_DETECTED"
+                 Action="SetUpgradeFromMachine"
+                 Value="[MACHINE_PRODUCTCODE]"
+                 Before="RemoveExistingProducts"
+                 Sequence="execute"
+                 Condition="NOT Installed AND MACHINE_PRODUCTCODE AND (NOT USER_PRODUCTCODE OR MACHINE_PRODUCTCODE = USER_PRODUCTCODE)" />
+    <SetProperty Id="WIX_UPGRADE_DETECTED"
+                 Action="SetUpgradeFromUser"
+                 Value="[USER_PRODUCTCODE]"
+                 Before="RemoveExistingProducts"
+                 Sequence="execute"
+                 Condition="NOT Installed AND USER_PRODUCTCODE AND NOT MACHINE_PRODUCTCODE" />
+
     <InstallExecuteSequence>
+      <Custom Action="DetectInstalledProducts" After="AppSearch" />
+      <RemoveExistingProducts After="InstallValidate" />
       <Custom Action="RegisterShellJumpList" After="InstallFinalize" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
 
-    <!-- Skip the license page of WixUI_InstallDir. -->
+    <InstallUISequence>
+      <Custom Action="DetectInstalledProducts" After="AppSearch" />
+      <Show Dialog="MaintenanceWelcomeDlg" Suppress="yes" />
+      <Show Dialog="override WelcomeDlg" Before="ProgressDlg" Condition="NOT Installed AND NOT USER_PRODUCTCODE AND NOT MACHINE_PRODUCTCODE" />
+      <Show Dialog="AlreadyInstalledDlg" Before="ProgressDlg" Condition="(Installed OR USER_PRODUCTCODE OR MACHINE_PRODUCTCODE) AND NOT ELEVATED_RELAUNCH" />
+      <Show Dialog="InstallDirDlg" Before="ProgressDlg" Condition="ELEVATED_RELAUNCH" />
+      <!-- EndDialog Exit would otherwise open the interrupted page while the elevated wizard is starting. -->
+      <Show Dialog="override UserExit" OnExit="cancel" Condition="NOT HANDOFF_TO_ELEVATED" />
+    </InstallUISequence>
+
     <UI>
+      <Dialog Id="AlreadyInstalledDlg" Width="370" Height="270" Title="MCP Overlord">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Already installed" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Text="Uninstall the current installation" />
+        <Control Id="InstalledText" Type="Text" X="20" Y="70" Width="330" Height="90" Hidden="yes" NoPrefix="yes" Text="MCP Overlord is already installed. Uninstall removes it from your account." ShowCondition="Installed" />
+        <Control Id="MachineText" Type="Text" X="20" Y="70" Width="330" Height="90" Hidden="yes" NoPrefix="yes" Text="MCP Overlord is already installed for all users. Uninstall removes those installations. Windows will ask for administrator permission once, then setup continues for your account only." ShowCondition="NOT Installed AND MACHINE_PRODUCTCODE" />
+        <Control Id="ReplaceText" Type="Text" X="20" Y="70" Width="330" Height="90" Hidden="yes" NoPrefix="yes" Text="An existing installation of MCP Overlord will be removed before setup continues." ShowCondition="NOT Installed AND NOT MACHINE_PRODUCTCODE" />
+        <Control Id="Uninstall" Type="PushButton" X="212" Y="243" Width="80" Height="17" Default="yes" Text="Uninstall">
+          <Publish Property="WixUI_InstallMode" Value="Remove" Order="1" Condition="Installed" />
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="2" Condition="Installed" />
+          <Publish Property="HANDOFF_TO_ELEVATED" Value="1" Order="3" Condition="NOT Installed AND MACHINE_PRODUCTCODE" />
+          <Publish Event="DoAction" Value="RelaunchElevated" Order="4" Condition="NOT Installed AND MACHINE_PRODUCTCODE" />
+          <Publish Event="EndDialog" Value="Exit" Order="5" Condition="NOT Installed AND MACHINE_PRODUCTCODE" />
+          <Publish Event="NewDialog" Value="InstallDirDlg" Order="6" Condition="NOT Installed AND NOT MACHINE_PRODUCTCODE" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <!-- Skip the license page of WixUI_InstallDir. -->
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" Condition="1" />
-      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="1" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="AlreadyInstalledDlg" Order="3" Condition="(USER_PRODUCTCODE OR MACHINE_PRODUCTCODE) AND NOT ELEVATED_RELAUNCH" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="4" Condition="NOT USER_PRODUCTCODE AND NOT MACHINE_PRODUCTCODE" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" Order="5" Condition="ELEVATED_RELAUNCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="AlreadyInstalledDlg" Order="5" Condition="Installed AND NOT PATCH" />
     </UI>
 
   </Package>

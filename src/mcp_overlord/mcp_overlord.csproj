@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\Icons\app.ico</ApplicationIcon>
     <RootNamespace>mcp_overlord</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -60,6 +60,8 @@
     <Compile Update="Hosting\EndpointFormatter.cs" />
     <Compile Update="Hosting\TrafficCaptureMiddleware.cs" />
     <Compile Update="Hosting\McpHost.cs" />
+    <Compile Update="Hosting\McpServerRegistration.cs" />
+    <Compile Update="Hosting\StdioMcpHost.cs" />
     <Compile Update="Hosting\SelfSignedCertificateStore.cs" />
     <Compile Update="Hosting\RequestGuardMiddleware.cs" />
     <Compile Update="Hosting\ServerInstructions.cs" />

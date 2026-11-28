@@ -166,7 +166,8 @@ When `apiKey` is set it must be at least 16 characters. Clients then send `Autho
 | --- | --- |
 | `--config <path>` | Load this file and start the server once the window can show logs. |
 | `file.overlord` | Same as `--config`. Explorer passes the file this way. |
-| `--elevate` | Start an elevated copy with the same config. Cancelling the prompt keeps this process. |
+| `--stdio` | Serve MCP on stdin and stdout. Requires a configuration file. The window opens minimized, and the HTTP listener in that file is not started. |
+| `--elevate` | Start an elevated copy with the same config. Cancelling the prompt keeps this process. Cannot be combined with `--stdio`. |
 | `--help`, `-h` | Print usage and exit before the window opens. |
 
 The window can also load a file after startup. The dialog prefers `*.overlord`.
@@ -203,6 +204,21 @@ With an API key, add the header. Generate the key yourself.
 A client on another machine wants HTTPS. Set `enableHttps` and `apiKey`, and a `bindAddress` that machine can reach. Omit `certificate.path` and the app creates or reuses a self-signed pair under `%LOCALAPPDATA%\mcp_overlord`, then logs the path and thumbprint. The remote client has to trust `server.cer`. Until it does, TLS does not protect the API key. The other supported path is to leave the bind on loopback and put your own tunnel in front of the HTTP port. This app does not start a tunnel.
 
 For same-machine Cursor, plain HTTP on loopback is the setup that avoids fighting a self-signed certificate.
+
+Cursor can also start the app and speak MCP on stdin and stdout. The file has to be one this app already accepts. The window opens minimized. HTTP and HTTPS from the file are not started. Do not combine `--stdio` with `--elevate` or `--register-shell`.
+
+```json
+{
+  "mcpServers": {
+    "game-control": {
+      "command": "C:\\Program Files\\MCP Overlord\\mcp_overlord.exe",
+      "args": ["--stdio", "--config", "C:\\path\\to\\your.overlord"]
+    }
+  }
+}
+```
+
+A local build of this repo writes the executable to `src\mcp_overlord\bin\Debug\net9.0-windows10.0.22621.0\mcp_overlord.exe`. Use that path as `command` when the app is not installed.
 
 A working first session looks like this: `list_applications`, then `get_application_description` when the list says a description exists, `launch_application` when the app is launchable and not running, `take_screenshot`, then `mouse_click` or `key_press` using pixels from that image.
 

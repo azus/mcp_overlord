@@ -1,19 +1,14 @@
 using System.Security.Cryptography.X509Certificates;
-using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using mcp_overlord.Configuration;
 using mcp_overlord.Logging;
 using mcp_overlord.Services;
-using mcp_overlord.Tools;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using LogLevel = mcp_overlord.Logging.LogLevel;
-using ModelContextProtocol.Protocol;
 
 namespace mcp_overlord.Hosting
 {
@@ -262,36 +257,11 @@ namespace mcp_overlord.Hosting
             LogBuffer log = _log;
             StatsCounter stats = _stats;
             IHttpContextAccessor? contextAccessor = null;
-            builder.Services
-                .AddMcpServer(options =>
-                {
-                    options.ServerInstructions = ServerInstructions.Text;
-                    options.ServerInfo = new Implementation
-                    {
-                        Name = "mcp_overlord",
-                        Version = "1.0.0"
-                    };
-                })
-                .WithHttpTransport(options =>
-                {
-#pragma warning disable MCP9004
-                    options.EnableLegacySse = true;
-#pragma warning restore MCP9004
-                    options.Stateless = false;
-                })
-                .WithToolsFromAssembly(typeof(ApplicationTools).Assembly, ToolSerializerOptions())
-                .WithRequestFilters(filters =>
-                {
-                    filters.AddCallToolFilter(next => async (request, cancellationToken) =>
-                    {
-                        return await ToolCallLog.Invoke(
-                            log,
-                            stats,
-                            request.Params,
-                            () => next(request, cancellationToken),
-                            exchange: () => CurrentExchange(contextAccessor));
-                    });
-                });
+            McpServerRegistration.AddHttpServer(
+                builder.Services,
+                log,
+                stats,
+                () => CurrentExchange(contextAccessor));
 
             WebApplication application = builder.Build();
             contextAccessor = application.Services.GetRequiredService<IHttpContextAccessor>();
@@ -320,14 +290,6 @@ namespace mcp_overlord.Hosting
             }
 
             return null;
-        }
-
-        private static JsonSerializerOptions ToolSerializerOptions()
-        {
-            return new JsonSerializerOptions(JsonSerializerDefaults.Web)
-            {
-                TypeInfoResolver = new DefaultJsonTypeInfoResolver()
-            };
         }
     }
 }

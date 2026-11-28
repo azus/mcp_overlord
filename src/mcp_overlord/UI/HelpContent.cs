@@ -181,6 +181,7 @@ namespace mcp_overlord.UI
             "Command line\r\n" +
             "mcp_overlord file.overlord, or mcp_overlord --config <path>, loads that file and starts the server when the window opens. " +
             "Double-clicking a .overlord file does the same after the installer registers the extension. " +
+            "--stdio serves MCP on standard input and output. It requires a configuration file, opens the window minimized, and does not start the HTTP listener. " +
             "--elevate starts an elevated instance and exits this one when that start succeeds. " +
             "Cancelling the prompt leaves this instance running. " +
             "--register-shell rebuilds the Start menu list and exits. " +

@@ -125,7 +125,7 @@ sequenceDiagram
 | Concern | Choice |
 | --- | --- |
 | UI | WPF. Project SDK `Microsoft.NET.Sdk`, `OutputType` `WinExe`, `UseWPF` true, `Nullable` enable, `ImplicitUsings` enable, `AllowUnsafeBlocks` true. |
-| Target framework | `net9.0-windows10.0.22621.0`. Assembly version `1.0.0`. Root namespace `mcp_overlord`. |
+| Target framework | `net9.0-windows10.0.22621.0`. Assembly version `1.0.1`. Root namespace `mcp_overlord`. |
 | Manifest | `app.manifest`. `dpiAware` true and `dpiAwareness` `PerMonitorV2`. No `requestedExecutionLevel`. |
 | Icon | `Resources/Icons/app.ico` is the application icon. |
 | HTTP server | Kestrel, hosted with `Microsoft.Extensions.Hosting` inside the WPF process. The project adds `<FrameworkReference Include="Microsoft.AspNetCore.App" />`. |
@@ -151,7 +151,7 @@ Registration, in this order:
 AddMcpServer(options =>
 {
     options.ServerInstructions = ServerInstructions.Text;
-    options.ServerInfo = new Implementation { Name = "mcp_overlord", Version = "1.0.0" };
+    options.ServerInfo = new Implementation { Name = "mcp_overlord", Version = "1.0.1" };
 })
 .WithHttpTransport(options =>
 {
@@ -503,6 +503,7 @@ Recognized tokens, matched exactly and case-sensitively, left to right:
 | --- | --- |
 | `file.overlord` | Positional path. Same effect as `--config`. |
 | `--config <path>` | Load this file after the window is created. On success, start the server as soon as the window is ready to show logs. |
+| `--stdio` | Serve MCP on stdin and stdout. Requires a configuration file. The window opens minimized. The HTTP listener is not started. |
 | `--elevate` | Start an elevated instance and exit this process when that start succeeds. |
 | `--register-shell` | Publish the Start menu jump list and exit. The installer runs this after install. |
 | `--help`, `-h` | Print usage and exit before showing the window. |
@@ -510,10 +511,11 @@ Recognized tokens, matched exactly and case-sensitively, left to right:
 Usage text, with CRLF line endings:
 
 ```text
-mcp_overlord [file.overlord] [--config <path>] [--elevate] [--register-shell] [--help]
+mcp_overlord [file.overlord] [--config <path>] [--stdio] [--elevate] [--register-shell] [--help]
 
 file.overlord      Load this file and start the server.
 --config <path>    Load this file and start the server.
+--stdio            Serve MCP on stdin and stdout. Requires a configuration file.
 --elevate          Start an elevated instance and exit when it starts.
 --register-shell   Rebuild the Start menu list and exit.
 --help, -h         Show this help and exit.
@@ -527,6 +529,9 @@ Parsing rules:
 - Any other token that starts with `-` is `Unknown argument '{arg}'.`
 - An error result drops the path and the elevate flag. A valid path beside an unknown argument is not loaded.
 - A relative path is resolved with `Path.GetFullPath` against the process working directory. A path that does not exist is a configuration error (auto-start blocked, window opens, log explains the missing file).
+- `--stdio` requires `--config` or one positional path. Without a path the error is `--stdio requires a configuration file.` `Stdio` stays true and the path is absent.
+- `--stdio` with `--elevate` is `--stdio cannot be combined with --elevate.` `--stdio` with `--register-shell` is `--stdio cannot be combined with --register-shell.` When both forbidden flags are present, `--elevate` is reported. These results set `Stdio` and `Error`, and drop the path and the other flags.
+- Any other argument error, including an unknown token after `--stdio`, does not set `Stdio`. The window opens and the listener stays down.
 
 ### Startup order
 
@@ -536,14 +541,16 @@ Parsing rules:
 2. Base startup, `ShutdownMode = OnMainWindowClose`, and a `DispatcherUnhandledException` handler.
 3. Parse arguments.
 4. Help: `ParentConsole.WriteLine` calls `AttachConsole(-1)` and then `Console.WriteLine`. It does not call `FreeConsole`. When there is no parent console the write is skipped. Then `Shutdown(0)`.
-5. `--register-shell`: publish the jump list, swallow every exception, `Shutdown(0)`.
-6. `--elevate`: when the process integrity is already at least `0x3000` (high), continue in this process. Otherwise `ElevationService.RestartElevated` starts `Environment.ProcessPath` with `UseShellExecute` and verb `runas`. The configuration path, when present, is passed as a positional argument. Success leads to `Shutdown(0)`. Win32 error 1223 (the user cancelled the UAC prompt) continues in this process with no dialog. Any other failure shows `Could not start as administrator: {message}` and continues in this process.
-7. Build `AppComposition`. `SchemaResourceMissingException` shows a dialog and calls `Shutdown(1)`.
-8. Create `MainWindow`. On `Loaded`, publish the jump list. A failure is a Warning: `Could not publish the Start menu list: {message}`. A parse error is logged at Error, category `config`, and a dialog titled `MCP Overlord` appears. When a configuration path was supplied, `Loaded` calls `AutoStartAsync`.
+5. When `Stdio` and `Error` are both set, `ParentConsole.WriteError` writes the message to standard error and `Shutdown(1)`. It attaches to the parent console only when standard error is not already a pipe or a file. Nothing is written to standard output, and the window does not open.
+6. `--register-shell`: publish the jump list, swallow every exception, `Shutdown(0)`. A stdio error never reaches this step.
+7. `--elevate`: when the process integrity is already at least `0x3000` (high), continue in this process. Otherwise `ElevationService.RestartElevated` starts `Environment.ProcessPath` with `UseShellExecute` and verb `runas`. The configuration path, when present, is passed as a positional argument. Success leads to `Shutdown(0)`. Win32 error 1223 (the user cancelled the UAC prompt) continues in this process with no dialog. Any other failure shows `Could not start as administrator: {message}` and continues in this process.
+8. Build `AppComposition`. `SchemaResourceMissingException` shows a dialog and calls `Shutdown(1)`. In stdio mode the same failure is written to standard error instead of a dialog.
+9. Stdio, when the parse succeeded: `ConfigLoader.LoadFromFile`. A missing, unreadable, or invalid file writes each `path: message` to standard error and calls `Shutdown(1)`. Nothing is written to standard output. On success the document is applied, the view model marks the session running, and `StdioMcpHost` starts on a background thread. `AutoStartAsync` and `McpHost.StartAsync` are not called. The window is created with start-minimized, `ShowActivated` false, and `WindowState.Minimized` before `Show()`. Saved bounds are restored. A saved maximized state is not applied. The placement binder does not move the window while it is minimized, so the first frame stays iconic. The endpoint list shows `stdio`. The log line is `MCP session is stdio. The HTTP listener was not started.` Start and Stop stay disabled. On `Loaded`, publish the jump list, with the same warning as a normal start when that fails.
+10. Otherwise, create `MainWindow`. On `Loaded`, publish the jump list. A failure is a Warning: `Could not publish the Start menu list: {message}`. A parse error is logged at Error, category `config`, and a dialog titled `MCP Overlord` appears. When a configuration path was supplied, `Loaded` calls `AutoStartAsync`.
 
 An unhandled exception on the UI thread is logged in full, shown in a dialog, and ends the process with `Shutdown(1)`.
 
-`OnExit`: when the host is running, wait up to `McpHost.CloseWaitTimeout` (5 seconds). On timeout the log records `The listener did not stop within 5 seconds. The process will still exit.`
+`OnExit`: when the stdio host is running, wait up to `McpHost.CloseWaitTimeout` (5 seconds). On timeout the log records `The stdio session did not stop within 5 seconds. The process will still exit.` Otherwise, when the HTTP host is running, wait up to the same timeout. On timeout the log records `The listener did not stop within 5 seconds. The process will still exit.` Closing standard input ends the stdio session and shuts the process down. Closing the window stops the session and exits.
 
 ### States
 
@@ -591,7 +598,7 @@ There is a UI status kind `Config`, colored like Error, used for the invalid-con
 
 ### Installed Start menu
 
-The installer creates a non-advertised Start menu shortcut named `MCP Overlord`, description `MCP server that controls Windows applications`, working directory the install folder. The shortcut's `System.AppUserModel.ID` is `game_automation_in_csharp.MCPOverlord`, the same id the process sets before it creates a window. The `.overlord` ProgId carries that id in `HKLM\SOFTWARE\Classes\MCPOverlord.Configuration\AppUserModelID`, so recent files belong to this shortcut.
+The installer creates a non-advertised Start menu shortcut named `MCP Overlord`, description `MCP server that controls Windows applications`, working directory the install folder. The shortcut's `System.AppUserModel.ID` is `game_automation_in_csharp.MCPOverlord`, the same id the process sets before it creates a window. The `.overlord` ProgId carries that id in `HKCR\MCPOverlord.Configuration\AppUserModelID`. A per-user install writes that key under HKCU `Software\Classes`, so recent files belong to this shortcut.
 
 The jump list (`JumpListBuilder`, published through `WpfJumpListPublisher`):
 
@@ -599,34 +606,45 @@ The jump list (`JumpListBuilder`, published through `WpfJumpListPublisher`):
 - Task `Run as Administrator`, description `Start MCP Overlord elevated`: the executable with `--elevate`, icon from the executable, index 0.
 - Task `Uninstall`, description `Uninstall MCP Overlord`, only when a product code exists. It runs `%SystemRoot%\System32\msiexec.exe` with `/x {GUID}`.
 
-The product code is read from HKLM, 64-bit registry view, key `SOFTWARE\MCP Overlord`, value `ProductCode`. `Guid.TryParse` normalizes it to uppercase `{B}` form. An invalid or missing value means no Uninstall task. A build that is not installed has no product code and no Uninstall task.
+The product code is read from the 64-bit registry view, key `SOFTWARE\MCP Overlord`, values `ProductCode` and `InstallFolder`. `SelectProductCode` uses the entry whose install folder is the running executable's directory, then HKCU, then HKLM. HKLM is only a leftover per-machine install. `Guid.TryParse` normalizes the product code to uppercase `{B}` form. An invalid or missing value means no Uninstall task. A build that is not installed has no product code and no Uninstall task.
 
 A successful load or save calls `JumpList.AddToRecentCategory` when the file exists. Shell errors are swallowed.
 
 ### Installer
 
-`installer/mcp_overlord` is a WiX 5 project (`WixToolset.Sdk` 5.0.2, `WixToolset.UI.wixext` 5.0.2), platform x64. The MSI name is `mcp_overlord-$(ProductVersion)-win-x64`. The default version is 1.0.0. The publish input defaults to `artifacts/publish/mcp_overlord/`. Visual Studio can still build the `.wixproj`. `dev/build-installer.ps1` builds `Package.wxs` with the WiX v5.0.2 command line instead.
+`installer/mcp_overlord` is a WiX 5 project (`WixToolset.Sdk` 5.0.2, `WixToolset.UI.wixext` 5.0.2, `WixToolset.Util.wixext` 5.0.2), platform x64. The MSI name is `mcp_overlord-$(ProductVersion)-win-x64`. The default version is 1.0.1. The publish input defaults to `artifacts/publish/mcp_overlord/`. Visual Studio can still build the `.wixproj`. `dev/build-installer.ps1` builds `Package.wxs` with the WiX v5.0.2 command line instead.
 
 | Setting | Value |
 | --- | --- |
 | Package name | `MCP Overlord` |
 | Manufacturer | `game_automation_in_csharp` |
 | UpgradeCode | `EA1684D4-1935-4FF8-8193-BB8098476FA6` (stable across builds) |
-| ProductCode | Generated per build. Written to `HKLM\SOFTWARE\MCP Overlord\ProductCode`. |
-| Scope | perMachine |
-| Upgrade | `MajorUpgrade`. Downgrade message: `A newer version of [ProductName] is already installed.` |
+| ProductCode | Generated per build. Written to HKCU `SOFTWARE\MCP Overlord\ProductCode`, with `InstallFolder` beside it. |
+| Scope | perUser. WiX sets summary Word Count bit 3, so the wizard opens without an administrator prompt. |
+| Upgrade | `Upgrade` from version `0.0.0` inclusive, property `WIX_UPGRADE_DETECTED`, `IgnoreRemoveFailure`. Same and newer versions are removed. There is no downgrade block. |
 | Media | Embedded cabinet, high compression. |
-| Install folder | `ProgramFiles64Folder\MCP Overlord` |
-| UI | `WixUI_InstallDir`. The license page is skipped: Welcome goes straight to the directory page. |
+| Install folder | `%LocalAppData%\Apps\MCP Overlord`. `INSTALLFOLDER` is set to that path before `CostFinalize` when it is still empty. The directory page can change it. |
+| UI | `WixUI_InstallDir`. The license page is skipped. An existing install shows an Uninstall page first. Welcome is shown only when no product code is found. |
 | ARP icon | `AppIcon.exe` |
 
-The main executable component defines ProgId `MCPOverlord.Configuration`, description `MCP Overlord configuration`, icon the executable at index 0. Extension `overlord`, verb `open`, command `Open`, argument `--config "%1"`.
+The main executable component defines ProgId `MCPOverlord.Configuration`, description `MCP Overlord configuration`, icon the executable at index 0. Extension `overlord`, verb `open`, command `Open`, argument `--config "%1"`. `AppUserModelID` is written on that ProgId under HKCR.
 
-The Start menu shortcut is not advertised. Its key path is HKCU `SOFTWARE\MCP Overlord\StartMenuShortcut` = 1, which satisfies ICE43. The rest of the publish folder is harvested with `Files Include`, excluding the main executable so it is not listed twice.
+The Start menu shortcut is not advertised. Its key path is HKCU `SOFTWARE\MCP Overlord\StartMenuShortcut` = 1, which satisfies ICE43. The same component stores `ProductCode` and `InstallFolder`. `util:RemoveFolderEx` reads that folder on uninstall and deletes the tree. The package does not write HKLM. The rest of the publish folder is harvested with `Files Include`, excluding the main executable so it is not listed twice. Harvested files use a file key path under the user profile, so `wix msi validate` suppresses ICE38, ICE57, ICE64, and ICE91. Those checks expect an HKCU key path on every file and a per-machine package. Validation also reports ICE61 because the upgrade row has no maximum version. That warning is expected: a newer build is removed when uninstall is requested first.
+
+`AppSearch` reads `ProductCode` from HKCU and from HKLM (64-bit view). When the same package is not already installed, those codes are copied to `WIX_UPGRADE_DETECTED` before `RemoveExistingProducts`, because a per-user search does not see a per-machine product. `RemoveExistingProducts` runs after `InstallValidate`, so the old product is removed before files are copied. The copy is skipped when `Installed`, so maintenance does not uninstall the package being maintained and then install it again.
+
+Wizard:
+
+- Nothing installed: Welcome, directory, install. No administrator prompt.
+- This package is already installed (`Installed`): the first page is Uninstall. It sets `WixUI_InstallMode` to `Remove` and opens the ready page. That removes the product and does not install again.
+- Another per-user build, including the same version or a newer one: the first page is Uninstall, then the directory page, then install. The related product is removed in that transaction.
+- An older per-machine install: the HKLM product code can name a build that is already gone while other per-machine installs of this upgrade code remain. Before the first page, the installer lists the installed products and keeps that property only for per-machine products that are still installed. A per-user code that is not installed is ignored. Uninstall starts a detached PowerShell that waits two seconds, then elevates and uninstalls every per-machine product with this upgrade code. When that succeeds it deletes the leftover HKLM key and starts this MSI with secure property `ELEVATED_RELAUNCH=1`. The unelevated wizard sets `HANDOFF_TO_ELEVATED` and exits without the interrupted page, so the two installs do not overlap. The elevated run stays per-user and opens on the directory page. Later per-user installs do not ask for administrator permission.
+
+`MaintenanceWelcomeDlg` is suppressed.
 
 Custom action `RegisterShellJumpList` runs the installed executable with `--register-shell` after `InstallFinalize`, impersonating the installing user, `Return=ignore`, and only when the action is not a full uninstall (`NOT (REMOVE~="ALL")`).
 
-`dev/build-installer.ps1` installs the build requirements, runs `kill-debug.ps1`, publishes win-x64 self-contained without debug symbols, requires `snapenc.dll` in the publish output, and builds the MSI into `artifacts/installer`. `install_requirements.ps1` installs the signed WiX v5.0.2 command line from `wix-cli-x64.msi` with `msiexec /qn`. The Windows SDK and Visual C++ installers also run with no window, and their logs are printed as steps. The WiX CLI MSI also installs `WixToolset.UI.wixext` 5.0.2 under `Program Files\Common Files\WixToolset\extensions`, and the build uses that copy. `wix extension add -g WixToolset.UI.wixext/5.0.2` runs only when that copy is missing. The script then runs `wix build`. Restore of the application and the WiX extension are separate from the build. Between them the script removes the Windows download mark from the NuGet cache and from `%USERPROFILE%\.wix\extensions`. Windows Sandbox also enables Smart App Control, which blocks those assemblies even after the mark is removed. On the sandbox account, `install_requirements.ps1` sets `VerifiedAndReputablePolicyState` to 0 and refreshes the policy with `CiTool.exe -r`. The sandbox image has no VBScript engine, and Windows Installer validation (ICE) needs that engine, so the sandbox build skips `wix msi validate` and still writes the MSI.
+`dev/build-installer.ps1` installs the build requirements, runs `kill-debug.ps1`, publishes win-x64 self-contained without debug symbols, requires `snapenc.dll` in the publish output, and builds the MSI into `artifacts/installer`. `install_requirements.ps1` installs the signed WiX v5.0.2 command line from `wix-cli-x64.msi` with `msiexec /qn`. The Windows SDK and Visual C++ installers also run with no window, and their logs are printed as steps. The WiX CLI MSI also installs `WixToolset.UI.wixext` and `WixToolset.Util.wixext` 5.0.2 under `Program Files\Common Files\WixToolset\extensions`, and the build uses those copies. `wix extension add -g WixToolset.UI.wixext/5.0.2` runs only when that copy is missing. The script then runs `wix build`. Restore of the application and the WiX extension are separate from the build. Between them the script removes the Windows download mark from the NuGet cache and from `%USERPROFILE%\.wix\extensions`. Windows Sandbox also enables Smart App Control, which blocks those assemblies even after the mark is removed. On the sandbox account, `install_requirements.ps1` sets `VerifiedAndReputablePolicyState` to 0 and refreshes the policy with `CiTool.exe -r`. The sandbox image has no VBScript engine, and Windows Installer validation (ICE) needs that engine, so the sandbox build skips `wix msi validate` and still writes the MSI.
 
 ### Manual load
 
@@ -1547,7 +1565,7 @@ The step list shows a 48 px `PASS`, `WARN`, or `FAIL` label (success, warning, o
 
 The certificate sections tell the operator that a public authority signs a DNS name and does not sign `127.0.0.1`, `localhost`, or a bare IP; how win-acme writes a PFX and renews a 90-day Let's Encrypt certificate around day 60 (the listener must be restarted to pick up the new file); the OpenSSL request `openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=play.example" -addext "subjectAltName=DNS:play.example"` and the matching `certreq` INF (`KeySpec = 1`, `KeyLength = 2048`, `Exportable = TRUE`, `HashAlgorithm = SHA256`, `RequestType = PKCS10`); `openssl pkcs12 -export` to build the PFX, including intermediates with `-certfile`; that the root belongs in the client's Trusted Root store and not in the PFX; and that `hostNames` is copied into a certificate this server creates for itself and leaves a supplied file unchanged. Check connection should then show TLS as `PASS`.
 
-The tools section lists the seventeen tools, the coordinate rules, and the 15 second timeout. The layout section lists everything section 14 saves. The command-line section matches section 4, including `--register-shell`.
+The tools section lists the seventeen tools, the coordinate rules, and the 15 second timeout. The layout section lists everything section 14 saves. The command-line section matches section 4, including `--stdio` and `--register-shell`.
 
 ### Dark theme
 
@@ -1964,6 +1982,7 @@ These are deliberately deferred. They should not change the tool names in sectio
 The implementation matches this specification when all of the following are true.
 
 - A valid `--config` path, or one positional configuration path, starts the listener without a further click, and an invalid file opens the window, logs the errors, and leaves the listener down.
+- `--stdio` with a valid file serves MCP on stdin and stdout, opens the window minimized, and does not start the HTTP listener. A missing path, `--elevate`, `--register-shell`, or an invalid file writes to standard error and exits without a window.
 - `--help` prints the usage text and exits. `--register-shell` publishes the jump list and exits. `--elevate` starts an elevated instance and, when the prompt is cancelled, continues in the same process.
 - The Load, New, Save, and Save as buttons follow section 3.6. An application-list change applies without a restart. Listener changes apply on the next start. `logRetention` applies on OK and does not restart the listener.
 - `schemaVersion` other than 1 is rejected with the supported version named in the message.

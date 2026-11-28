@@ -448,14 +448,20 @@ if (-not (Test-Path -LiteralPath $installerDirectory))
 
 $publishForWix = Convert-WixPath -Path $publishDirectory -TrailingSlash
 $iconForWix = Convert-WixPath -Path $iconPath
+$removeScriptPath = Join-Path $root "installer\mcp_overlord\RemovePerMachine.ps1"
+$removeScriptBase64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($removeScriptPath))
+$detectScriptForWix = Convert-WixPath -Path (Join-Path $root "installer\mcp_overlord\DetectInstalledProducts.js")
 $msi = Join-Path $installerDirectory "mcp_overlord-$Version-win-x64.msi"
 Invoke-Checked "Build MSI" {
     & $wixExecutable build $packageSource `
         -arch x64 `
         -ext WixToolset.UI.wixext `
+        -ext WixToolset.Util.wixext `
         -d "ProductVersion=$Version" `
         -d "AppPublishDir=$publishForWix" `
         -d "AppIconPath=$iconForWix" `
+        -d "RemoveScriptBase64=$removeScriptBase64" `
+        -d "DetectScriptPath=$detectScriptForWix" `
         -o $msi
 }
 
@@ -468,7 +474,9 @@ if (($env:USERNAME -eq "WDAGUtilityAccount") -or (-not (Test-Path -LiteralPath $
 else
 {
     Invoke-Checked "Validate MSI" {
-        & $wixExecutable msi validate $msi
+        # A per-user package that harvests files into LocalAppData cannot give every file an HKCU key path.
+        # ICE38, ICE57, and ICE64 reject that shape. ICE91 only warns. RemoveFolderEx still deletes the tree.
+        & $wixExecutable msi validate -sice ICE38 -sice ICE57 -sice ICE64 -sice ICE91 $msi
     }
 }
 

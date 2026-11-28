@@ -17,6 +17,8 @@ namespace mcp_overlord
     public partial class App : Application
     {
         private AppComposition? _composition;
+        private bool _stdioActive;
+        private int _shuttingDown;
 
         /// <inheritdoc />
         protected override void OnStartup(StartupEventArgs e)
@@ -31,6 +33,13 @@ namespace mcp_overlord
             {
                 ParentConsole.WriteLine(parsed.Usage);
                 Shutdown(0);
+                return;
+            }
+
+            if (parsed.Stdio && !string.IsNullOrEmpty(parsed.Error))
+            {
+                ParentConsole.WriteError(parsed.Error);
+                Shutdown(1);
                 return;
             }
 
@@ -52,21 +61,27 @@ namespace mcp_overlord
             }
             catch (SchemaResourceMissingException exception)
             {
-                PromptDialog.Show(null, "MCP Overlord", exception.Message, false);
+                if (parsed.Stdio)
+                {
+                    ParentConsole.WriteError(exception.Message);
+                }
+                else
+                {
+                    PromptDialog.Show(null, "MCP Overlord", exception.Message, false);
+                }
+
                 Shutdown(1);
                 return;
             }
 
             _composition.ViewModel.ShutdownRequested += () => Shutdown();
-            var window = new MainWindow(
-                _composition.ViewModel,
-                _composition.SettingsStore,
-                interaction: _composition.Interaction);
-            if (_composition.Interaction != null)
+            if (parsed.Stdio)
             {
-                _composition.Interaction.Owner = window;
+                StartStdio(parsed.ConfigPath!);
+                return;
             }
 
+            MainWindow window = CreateMainWindow(startMinimized: false);
             window.Loaded += (_, _) => PublishStartMenu();
 
             if (!string.IsNullOrEmpty(parsed.Error))
@@ -98,12 +113,101 @@ namespace mcp_overlord
         /// <inheritdoc />
         protected override void OnExit(ExitEventArgs e)
         {
-            if (_composition != null && _composition.Host.IsRunning)
+            Interlocked.Exchange(ref _shuttingDown, 1);
+            if (_stdioActive && _composition != null)
+            {
+                WaitForStdioStop(_composition);
+            }
+            else if (_composition != null && _composition.Host.IsRunning)
             {
                 WaitForHostStop(_composition);
             }
 
             base.OnExit(e);
+        }
+
+        private void StartStdio(string configPath)
+        {
+            ConfigLoadResult loaded = _composition!.Loader.LoadFromFile(configPath);
+            if (!loaded.Success || loaded.Document == null)
+            {
+                WriteLoadErrors(loaded);
+                Shutdown(1);
+                return;
+            }
+
+            _composition.ViewModel.ApplyLoad(loaded, false);
+            _composition.ViewModel.BeginStdioSession();
+            _stdioActive = true;
+            _composition.StdioHost.Start(OnStdioSessionEnded);
+
+            MainWindow window = CreateMainWindow(startMinimized: true);
+            window.Loaded += (_, _) => PublishStartMenu();
+            MainWindow = window;
+            window.Show();
+        }
+
+        private MainWindow CreateMainWindow(bool startMinimized)
+        {
+            var window = new MainWindow(
+                _composition!.ViewModel,
+                _composition.SettingsStore,
+                interaction: _composition.Interaction,
+                startMinimized: startMinimized);
+            if (_composition.Interaction != null)
+            {
+                _composition.Interaction.Owner = window;
+            }
+
+            return window;
+        }
+
+        private void OnStdioSessionEnded()
+        {
+            if (Interlocked.CompareExchange(ref _shuttingDown, 1, 0) != 0)
+            {
+                return;
+            }
+
+            if (Dispatcher.HasShutdownStarted)
+            {
+                return;
+            }
+
+            Dispatcher.BeginInvoke(() => Shutdown(0));
+        }
+
+        private static void WriteLoadErrors(ConfigLoadResult loaded)
+        {
+            if (loaded.Errors.Count == 0)
+            {
+                ParentConsole.WriteError("The configuration file is not valid.");
+                return;
+            }
+
+            foreach (ConfigValidationError error in loaded.Errors)
+            {
+                ParentConsole.WriteError(error.Path + ": " + error.Message);
+            }
+        }
+
+        private static void WaitForStdioStop(AppComposition composition)
+        {
+            try
+            {
+                Task stop = composition.StdioHost.StopAsync();
+                if (!stop.Wait(McpHost.CloseWaitTimeout))
+                {
+                    composition.Log.Append(
+                        LogLevel.Error,
+                        "server",
+                        "The stdio session did not stop within 5 seconds. The process will still exit.");
+                }
+            }
+            catch (Exception exception)
+            {
+                composition.Log.Append(LogLevel.Error, "server", exception.GetBaseException().Message);
+            }
         }
 
         private static bool TryStartElevated(string? configPath)

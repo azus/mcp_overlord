@@ -44,11 +44,13 @@ namespace mcp_overlord
         /// <param name="viewModel">Window state.</param>
         /// <param name="settingsStore">Layout persistence.</param>
         /// <param name="settingsPath">File that stores the layout. Null uses the default LocalAppData path.</param>
+        /// <param name="startMinimized">True to open iconic. Saved bounds are restored, and a saved maximized state is not applied.</param>
         public MainWindow(
             MainViewModel viewModel,
             UiSettingsStore settingsStore,
             string? settingsPath = null,
-            WpfUserInteraction? interaction = null)
+            WpfUserInteraction? interaction = null,
+            bool startMinimized = false)
         {
             _viewModel = viewModel;
             _settingsStore = settingsStore;
@@ -63,7 +65,7 @@ namespace mcp_overlord
                 interaction.SettingsPath = _settingsPath;
             }
 
-            RestoreWindowPlacement(_settings);
+            RestoreWindowPlacement(_settings, startMinimized);
             DataContext = _viewModel;
             _viewModel.LogRebuilt += OnLogRebuilt;
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -326,7 +328,7 @@ namespace mcp_overlord
             return _windowChromeWidth;
         }
 
-        private void RestoreWindowPlacement(UiSettings settings)
+        private void RestoreWindowPlacement(UiSettings settings, bool startMinimized)
         {
             PixelRect? bounds = LegacyBoundsConverter.Resolve(
                 settings.WindowBoundsPixels,
@@ -337,8 +339,14 @@ namespace mcp_overlord
                 _monitorLayout.GetMonitors(),
                 MinWidth,
                 MinHeight);
-            bool maximized = string.Equals(settings.WindowState, "Maximized", StringComparison.OrdinalIgnoreCase);
+            bool maximized = !startMinimized
+                && string.Equals(settings.WindowState, "Maximized", StringComparison.OrdinalIgnoreCase);
             _placement.Restore(bounds, maximized);
+            if (startMinimized)
+            {
+                ShowActivated = false;
+                WindowState = WindowState.Minimized;
+            }
         }
 
         private void ApplyColumnWidths(UiSettings settings)

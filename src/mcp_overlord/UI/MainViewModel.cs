@@ -84,6 +84,12 @@ namespace mcp_overlord.UI
         /// <summary>Help tab in the panel under the log.</summary>
         public const int HELP_TAB_INDEX = 2;
 
+        /// <summary>Endpoint label while MCP is on standard input and output.</summary>
+        public const string StdioEndpointName = "stdio";
+
+        /// <summary>Log line written when the stdio session is running and the HTTP listener is left down.</summary>
+        public const string StdioSessionLogMessage = "MCP session is stdio. The HTTP listener was not started.";
+
         private readonly ConfigStore _store;
         private readonly ServerStateMachine _state;
         private readonly IServerHost _host;
@@ -116,6 +122,7 @@ namespace mcp_overlord.UI
         private int _bottomPanelTabIndex;
         private bool _refreshingApplications;
         private bool _closingForRestart;
+        private bool _stdioSession;
         private LogRow? _selectedLogRow;
 
         /// <summary>
@@ -775,6 +782,16 @@ namespace mcp_overlord.UI
             Publish();
         }
 
+        /// <summary>
+        /// Marks the stdio session running. The HTTP listener is not started, and Start stays disabled.
+        /// </summary>
+        public void BeginStdioSession()
+        {
+            _stdioSession = true;
+            _log.Append(LogLevel.Info, "server", StdioSessionLogMessage);
+            _state.MarkRunning();
+        }
+
         /// <summary>Loads <paramref name="path"/> and starts the server when the file is valid.</summary>
         /// <param name="path">Configuration path from <c>--config</c>.</param>
         public async Task AutoStartAsync(string path)
@@ -788,6 +805,11 @@ namespace mcp_overlord.UI
         /// <summary>Starts when stopped or in error, and stops when running.</summary>
         public async Task ToggleServerAsync()
         {
+            if (_stdioSession)
+            {
+                return;
+            }
+
             if (_state.State == ServerRunState.Running)
             {
                 await StopAsync();
@@ -800,6 +822,11 @@ namespace mcp_overlord.UI
         /// <summary>Starts the listener. A non-loopback bind requires HTTPS and an API key.</summary>
         public async Task StartAsync()
         {
+            if (_stdioSession)
+            {
+                return;
+            }
+
             ConfigDocument? document = _store.Capture();
             if (document == null || _state.State == ServerRunState.Starting || _state.State == ServerRunState.Running)
             {
@@ -835,6 +862,11 @@ namespace mcp_overlord.UI
         /// <summary>Releases held buttons, closes the listener, and returns to Stopped.</summary>
         public async Task StopAsync()
         {
+            if (_stdioSession)
+            {
+                return;
+            }
+
             if (_state.State != ServerRunState.Running && !_host.IsRunning)
             {
                 return;
@@ -862,6 +894,20 @@ namespace mcp_overlord.UI
         /// </summary>
         public void StopOnClose()
         {
+            if (_stdioSession)
+            {
+                try
+                {
+                    _input.ReleaseHeldButtons();
+                }
+                catch (Exception exception)
+                {
+                    _log.Append(LogLevel.Error, "server", exception.Message);
+                }
+
+                return;
+            }
+
             if (_state.State != ServerRunState.Running && !_host.IsRunning)
             {
                 return;
@@ -1040,6 +1086,11 @@ namespace mcp_overlord.UI
         /// <summary>True when Start or Stop can be pressed.</summary>
         public bool CanToggleServer()
         {
+            if (_stdioSession)
+            {
+                return false;
+            }
+
             if (_state.State == ServerRunState.Starting)
             {
                 return false;
@@ -1390,6 +1441,17 @@ namespace mcp_overlord.UI
         private void ReplaceEndpoints()
         {
             Endpoints.Clear();
+            if (_stdioSession)
+            {
+                Endpoints.Add(new EndpointRow
+                {
+                    Url = StdioEndpointName
+                });
+                EndpointsAreLive = _state.State == ServerRunState.Running;
+                EndpointNote = EndpointsAreLive ? "" : "not live";
+                return;
+            }
+
             ServerSettings? source = null;
             if (_state.State == ServerRunState.Running && _store.BoundSettings != null)
             {
