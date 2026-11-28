@@ -10,6 +10,7 @@
   <meta property="og:description" content="Windows desktop MCP server: screenshots plus mouse and keyboard input into configured windows.">
   <meta property="og:url" content="https://azus.github.io/mcp_overlord/">
   <meta property="og:type" content="website">
+  <meta property="og:image" content="https://azus.github.io/mcp_overlord/session.png">
   <style>
     :root {
       color-scheme: dark;
@@ -94,6 +95,22 @@
       color: var(--muted);
       font: 0.95rem/1.5 "Segoe UI", sans-serif;
     }
+    .shot {
+      width: min(72rem, calc(100% - 2.5rem));
+      margin: 0 auto 0.5rem;
+    }
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    .shot figcaption {
+      margin-top: 0.55rem;
+      color: var(--muted);
+      font: 0.95rem/1.45 "Segoe UI", sans-serif;
+    }
   </style>
 </head>
 <body>
@@ -105,6 +122,10 @@
       <a class="button-secondary" href="https://github.com/azus/mcp_overlord">View the repository</a>
     </div>
   </header>
+  <figure class="shot">
+    <img src="session.png" width="1024" height="983" alt="MCP Overlord during a live session, with the application list, screenshot and click calls in the log, and the MCP response in the inspector.">
+    <figcaption>A live session: the application list, screenshot and click calls in the log, and the MCP response in the inspector.</figcaption>
+  </figure>
   <main>
     <section>
       <h2>What it is</h2>
@@ -137,6 +158,10 @@
       <h2>Install</h2>
       <p>The MSI for 64-bit Windows 10 or 11 is attached to <a href="https://github.com/azus/mcp_overlord/releases/tag/release_1">release_1</a>. The package carries the runtime, so the machine does not need the .NET SDK. The installer adds a Start menu shortcut named MCP Overlord and registers the <code>.overlord</code> extension.</p>
       <p>Building from source is documented in the <a href="https://github.com/azus/mcp_overlord#build-the-installer">README</a>. The behavior contract, including every argument, is the <a href="https://github.com/azus/mcp_overlord/blob/main/doc/mcp_overlord_design.md">design document</a>.</p>
+    </section>
+    <section>
+      <h2>Built by prompting</h2>
+      <p>This project was vibe coded. Most of the implementation came from prompting an AI coding assistant, working from a written design, with tests beside it and a human reading the result. Read the parts you care about before you point it at a save file you would miss.</p>
     </section>
   </main>
   <footer>
